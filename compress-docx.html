@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>机能实验报告生成器 (双面打印版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 打印专用样式 - 修复分页问题 */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 0;
+            }
+
+            body {
+                background: white;
+                -webkit-print-color-adjust: exact;
+                height: auto !important;
+                overflow: visible !important;
+                display: block !important;
+                /* 覆盖 flex */
+            }
+
+            /* 隐藏UI界面 */
+            .no-print,
+            form,
+            button,
+            .input-group {
+                display: none !important;
+            }
+
+            /* 确保预览容器正常显示 */
+            #previewContainer {
+                width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+
+            .preview-wrapper {
+                display: block !important;
+                flex-direction: column !important;
+                gap: 0 !important;
+            }
+
+            .print-container {
+                display: block !important;
+                background: white;
+                width: 210mm;
+                height: 297mm;
+                page-break-after: always !important;
+                /* 强制分页 */
+                page-break-inside: avoid !important;
+                margin: 0 auto;
+                padding: 2.54cm 3.18cm;
+                box-sizing: border-box;
+                overflow: hidden;
+                position: relative;
+                left: 0;
+                top: 0;
+            }
+
+            /* 最后一页不强制分页，避免多出空白页 */
+            .print-container:last-child {
+                page-break-after: auto !important;
+            }
+
+            /* 隐藏溢出警告 */
+            #page1Warning,
+            #page2Warning {
+                display: none !important;
+            }
+        }
+
+        /* 预览样式 */
+        body {
+            background-color: #f3f4f6;
+            font-family: "SimSun", "Songti SC", serif;
+            /* 默认宋体 */
+        }
+
+        .preview-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        @media (min-width: 1280px) {
+            .preview-wrapper {
+                flex-direction: row;
+                align-items: flex-start;
+                justify-content: center;
+            }
+        }
+
+        .a4-page {
+            width: 210mm;
+            height: 297mm;
+            background: white;
+            padding: 2.54cm 3.18cm;
+            /* A4 标准边距 */
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            font-size: 10.5pt;
+            /* 五号字 */
+            line-height: 1.5;
+            color: #000;
+            box-sizing: border-box;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* 报告内容样式 */
+        .report-title-label {
+            font-family: 'SimHei', 'Heiti SC', sans-serif;
+            /* 黑体 */
+            font-size: 10.5pt;
+            font-weight: normal;
+        }
+
+        .report-header-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            margin-bottom: 20px;
+            font-family: "SimSun", serif;
+            font-size: 10.5pt;
+        }
+
+        .underline-field {
+            border-bottom: 1px solid black;
+            padding: 0 5px;
+            text-align: center;
+            min-width: 2em;
+            display: inline-block;
+        }
+
+        h2 {
+            font-family: 'SimHei', 'Heiti SC', sans-serif;
+            /* 黑体 */
+            font-size: 12pt;
+            /* 小四 */
+            font-weight: normal;
+            margin-top: 1em;
+            margin-bottom: 0.5em;
+        }
+
+        p {
+            margin-bottom: 0;
+            text-indent: 2em;
+            text-align: justify;
+        }
+
+        .content-block {
+            line-height: 1.5;
+        }
+
+        /* 输入区样式 */
+        .input-group label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            font-family: sans-serif;
+        }
+
+        .input-group input,
+        .input-group textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            font-family: sans-serif;
+        }
+
+        .input-group textarea {
+            height: 100px;
+        }
+    </style>
+</head>
+
+<body class="flex flex-col md:flex-row h-screen overflow-hidden">
+
+    <!-- 左侧：输入控制区 (No Print) -->
+    <div class="no-print w-full md:w-1/3 h-full bg-white border-r border-gray-200 overflow-y-auto p-6 z-10 shadow-lg">
+        <h2 class="text-xl font-bold mb-1 text-gray-800" style="font-family: sans-serif;">🛠️ 内容录入 (智能排版)</h2>
+        <p class="text-xs text-gray-500 mb-6 font-sans">内容过多时会自动缩小字体以适应页面。</p>
+
+        <form id="reportForm" class="space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+                <div class="input-group">
+                    <label>实验实训名称</label>
+                    <input type="text" id="inputName" value="血型鉴定与交叉配血" oninput="updatePreview()">
+                </div>
+                <!-- 班级/姓名/学号 也放在这里，用于生成文件名，但在预览中放别处 -->
+                <div class="input-group">
+                    <label>文件名日期</label>
+                    <input type="text" id="inputDate" value="XX.XX" oninput="updatePreview()">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+                <div class="input-group">
+                    <label>实验实训室</label>
+                    <input type="text" id="inputRoom" value="[实验室名称]" oninput="updatePreview()">
+                </div>
+                <div class="input-group">
+                    <label>指导教师</label>
+                    <input type="text" id="inputTeacher" value="[教师姓名]" oninput="updatePreview()">
+                </div>
+                <div class="input-group">
+                    <label>日期 (显示)</label>
+                    <input type="text" id="inputDateDisplay" value="XX.XX" oninput="updatePreview()">
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>学生信息 (用于导出文件名)</label>
+                <input type="text" id="inputStudent" value="[班级] [姓名] [学号]" oninput="updatePreview()">
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训目的]</label>
+                <textarea id="inputPurpose" oninput="updatePreview()">1. 掌握ABO血型鉴定的方法。
+2. 观察红细胞凝集现象。
+3. 理解交叉配血的方法，原理及临床意义。</textarea>
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训对象]</label>
+                <input type="text" id="inputSubjects" value="人/离体血液" oninput="updatePreview()">
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训器材]</label>
+                <textarea id="inputEquipment"
+                    oninput="updatePreview()">一次性采血针，双凹玻片，细玻璃棒，A/B分型试剂，生理盐水，75%酒精，棉签，碘酒，注射器等。</textarea>
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训原理]</label>
+                <textarea id="inputPrinciple" oninput="updatePreview()">原理是根据红细胞所含凝集原来确定的。如果含某种凝集原的红细胞与含相同凝集原的血清相遇，就会出现凝集现象。
+
+交叉配血则是将受血者的红细胞和血清分别与供血者的血清和红细胞混合，观察有无凝集现象。</textarea>
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训步骤]</label>
+                <textarea id="inputSteps" class="h-32" oninput="updatePreview()">1. ABO血型鉴定(玻片法)：用记号笔在双凹玻片两端分别标上A，B并各滴一滴相应的分型试剂。
+2. 消毒采血：用75%酒精棉球消毒耳垂或指端，用一次性采血针刺破皮肤，采血后用玻璃棒蘸取少量血液加于双凹玻片A，B凝集素分型试剂中。
+3. 观察：轻轻摇动混匀，静置5分钟以上，观察有无凝集现象。</textarea>
+            </div>
+
+            <div class="input-group">
+                <label>[实验实训结果] (支持图片)</label>
+                <div id="pasteArea"
+                    class="border-2 border-dashed border-gray-300 rounded p-4 mb-2 text-center clickable hover:bg-gray-50 transition cursor-pointer font-sans"
+                    onclick="document.getElementById('imgUpload').click()">
+                    <p class="text-sm text-gray-500">📸 粘贴图片 (Ctrl+V) 或点击上传</p>
+                    <input type="file" id="imgUpload" accept="image/*" class="hidden"
+                        onchange="handleImageUpload(this.files[0])">
+                    <img id="previewImageInput" class="hidden mt-2 max-h-20 mx-auto border shadow-sm">
+                </div>
+                <textarea id="inputResult" class="h-32" oninput="updatePreview()">* 现象观察：抗A侧显示蓝色（无凝集），抗B侧显示红色（无凝集）。
+* 结论：由于抗A、抗B血清中均未发生凝集反应，说明血液中不含A抗原、B抗原，故判为 O型血。
+
+利用B型血判断他人血型的方法：
+主侧(-)，次侧(-) → B型
+主侧(+)，次侧(-) → O型
+主侧(-)，次侧(+) → AB型
+主侧(+)，次侧(+) → A型</textarea>
+            </div>
+
+            <!-- 分析讨论已移除输入，只保留标题 -->
+            <div class="p-2 bg-gray-50 rounded text-sm text-gray-500 font-sans">
+                💡 "分析讨论" 部分已设为空白标题，方便打印后手写。
+            </div>
+
+            <div class="flex gap-2 mt-4 pb-8">
+                <button type="button" onclick="exportWord()"
+                    class="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded shadow transition font-sans">
+                    📄 导出 Word
+                </button>
+                <button type="button" onclick="window.print()"
+                    class="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-4 rounded shadow transition font-sans">
+                    🖨️ 打印 (PDF)
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- 右侧：实时预览 (双页) -->
+    <div class="w-full md:w-2/3 h-full overflow-y-auto bg-gray-200 p-8" id="previewContainer">
+        <div class="preview-wrapper">
+
+            <!-- 第一页：正面 -->
+            <div id="page1" class="a4-page print-container">
+                <div class="flex items-center mb-4">
+                    <span class="report-title-label whitespace-nowrap mr-2">实验实训名称</span>
+                    <div class="border-b border-black flex-grow text-center" id="outName"></div>
+                </div>
+
+                <div class="report-header-line">
+                    <div>
+                        <span>实验实训室</span>
+                        <span id="outRoom" class="underline-field" style="min-width: 80px;"></span>
+                    </div>
+                    <div>
+                        <span>指导教师</span>
+                        <span id="outTeacher" class="underline-field" style="min-width: 60px;"></span>
+                    </div>
+                    <div>
+                        <span>日 期</span>
+                        <span id="outDateDisplay" class="underline-field" style="min-width: 60px;"></span>
+                    </div>
+                </div>
+
+                <!-- Page 1 Content Container (Auto Scale) -->
+                <div id="page1Content" class="content-block">
+                    <h2>[实验实训目的]</h2>
+                    <div id="outPurpose"></div>
+
+                    <h2>[实验实训对象]</h2>
+                    <div id="outSubjects"></div>
+
+                    <h2>[实验实训器材]</h2>
+                    <div id="outEquipment"></div>
+
+                    <h2>[实验实训原理]</h2>
+                    <div id="outPrinciple"></div>
+
+                    <h2>[实验实训步骤]</h2>
+                    <div id="outSteps"></div>
+                </div>
+
+                <!-- 溢出警告 -->
+                <div id="page1Warning" class="absolute bottom-2 right-2 text-red-500 text-xs font-bold no-print hidden">
+                    内容溢出，正在缩放...</div>
+            </div>
+
+            <!-- 第二页：背面 -->
+            <div id="page2" class="a4-page print-container">
+                <div class="flex justify-between items-start">
+                    <!-- 占位 -->
+                    <div></div>
+                </div>
+
+                <!-- Page 2 Content Container (Auto Scale) -->
+                <div id="page2Content" class="content-block"
+                    style="height: 90%; display: flex; flex-direction: column;">
+                    <h2>[实验实训结果]</h2>
+                    <!-- 图片容器 -->
+                    <div id="outImageArea" class="mb-2 text-center hidden flex-shrink-0">
+                        <img id="outImage" class="max-h-60 mx-auto" style="max-width: 100%;">
+                    </div>
+                    <div id="outResult" class="flex-grow"></div>
+
+                    <!-- 只有标题，没有内容 div -->
+                    <div class="flex-shrink-0 mt-8">
+                        <h2>[分析讨论]</h2>
+                        <!-- 空白区域 -->
+                        <div style="height: 100px;"></div>
+                    </div>
+
+                    <!-- 撑开到底部 -->
+                    <div class="mt-auto"></div>
+
+                    <div class="mt-8 flex justify-between text-sm px-4 font-bold font-serif pt-4">
+                        <span>成绩 __________________</span>
+                        <span>教师签名 __________________</span>
+                    </div>
+                </div>
+
+                <!-- 溢出警告 -->
+                <div id="page2Warning" class="absolute bottom-2 right-2 text-red-500 text-xs font-bold no-print hidden">
+                    内容溢出，正在缩放...</div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let uploadedimgBase64 = null;
+
+        // 粘贴处理
+        document.addEventListener('paste', function (e) {
+            const items = e.clipboardData.items;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf('image') !== -1) {
+                    const blob = items[i].getAsFile();
+                    handleImageUpload(blob);
+                    break;
+                }
+            }
+        });
+
+        function handleImageUpload(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                uploadedimgBase64 = e.target.result;
+                document.getElementById('previewImageInput').src = uploadedimgBase64;
+                document.getElementById('previewImageInput').classList.remove('hidden');
+                document.getElementById('outImage').src = uploadedimgBase64;
+                document.getElementById('outImageArea').classList.remove('hidden');
+                autoScale(2); // 图片变化可能触发 Resize
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function formatText(text) {
+            if (!text) return '';
+            return text.split('\n').map(line => {
+                line = line.trim();
+                if (!line) return '';
+                if (line.startsWith('*') || line.startsWith('-') || /^\d+\./.test(line)) {
+                    // 悬挂缩进
+                    // 使用 padding-left + text-indent 实现
+                    return `<div style="padding-left: 2em; text-indent: -1.2em; margin-bottom: 2px;">${line}</div>`;
+                }
+                return `<p>${line}</p>`;
+            }).join('');
+        }
+
+        function updatePreview() {
+            // Fill headers
+            document.getElementById('outName').innerText = document.getElementById('inputName').value;
+            document.getElementById('outRoom').innerText = document.getElementById('inputRoom').value;
+            document.getElementById('outTeacher').innerText = document.getElementById('inputTeacher').value;
+            document.getElementById('outDateDisplay').innerText = document.getElementById('inputDateDisplay').value;
+
+            // Fill Content Page 1
+            const fields1 = ['Purpose', 'Subjects', 'Equipment', 'Principle', 'Steps'];
+            fields1.forEach(f => {
+                document.getElementById('out' + f).innerHTML = formatText(document.getElementById('input' + f).value);
+            });
+
+            // Fill Content Page 2
+            document.getElementById('outResult').innerHTML = formatText(document.getElementById('inputResult').value);
+            // Analysis is now just a static header, no content.
+
+            // Trigger Scaling
+            setTimeout(() => {
+                autoScale(1);
+                autoScale(2);
+            }, 50);
+        }
+
+        function autoScale(pageNum) {
+            const pageId = 'page' + pageNum;
+            const contentId = 'page' + pageNum + 'Content'; // 缩放目标容器
+            const container = document.getElementById(pageId);
+            const content = document.getElementById(contentId);
+            const warning = document.getElementById(pageId + 'Warning');
+
+            // Reset
+            content.style.fontSize = '';
+            content.style.lineHeight = '';
+            warning.classList.add('hidden');
+
+            // Check overflow (A4 height approx 1122px at 96dpi, CSS 297mm)
+            // But we have padding. inner height is fixed.
+            // Simplest check: scrollHeight > clientHeight
+            // Note: clientHeight includes padding? No, clientHeight is content+padding.
+            // But a4-page has box-sizing: border-box and fixed height.
+
+            // Allow shrinking down to 9pt (from 10.5pt)
+            let fontSize = 10.5;
+            let lineHeight = 1.5;
+
+            // Limit iterations
+            let iterations = 0;
+            while ((container.scrollHeight > container.clientHeight) && iterations < 20) {
+                iterations++;
+
+                // Reduce size
+                if (fontSize > 9) {
+                    fontSize -= 0.5;
+                } else if (lineHeight > 1.1) {
+                    lineHeight -= 0.1;
+                } else {
+                    // Cannot shrink anymore
+                    warning.innerText = "内容过多，无法完全放入单页！";
+                    warning.classList.remove('hidden');
+                    break;
+                }
+
+                // Apply
+                content.style.fontSize = fontSize + 'pt';
+                content.style.lineHeight = lineHeight;
+            }
+        }
+
+        async function exportWord() {
+            const name = document.getElementById('inputName').value;
+
+            // Detect scaled styles from the Preview elements
+            const s1 = getComputedStyle(document.getElementById('page1Content'));
+            const s2 = getComputedStyle(document.getElementById('page2Content'));
+
+            // Apply scaled styles inline for export
+            const fs1 = s1.fontSize; const lh1 = s1.lineHeight;
+            const fs2 = s2.fontSize; const lh2 = s2.lineHeight;
+
+            // Refetch data
+            const d = {
+                name: document.getElementById('inputName').value,
+                room: document.getElementById('inputRoom').value,
+                teacher: document.getElementById('inputTeacher').value,
+                dateDisplay: document.getElementById('inputDateDisplay').value,
+                purpose: formatText(document.getElementById('inputPurpose').value),
+                subjects: document.getElementById('inputSubjects').value,
+                equipment: formatText(document.getElementById('inputEquipment').value),
+                principle: formatText(document.getElementById('inputPrinciple').value),
+                steps: formatText(document.getElementById('inputSteps').value),
+                result: formatText(document.getElementById('inputResult').value)
+            };
+
+            // Image
+            let imgHtml = '';
+            if (uploadedimgBase64) {
+                // Important: for Word, we need to ensure images fit.
+                imgHtml = `<div style="text-align:center; margin: 10px 0;"><img src="${uploadedimgBase64}" width="300" height="auto" /></div>`;
+            }
+
+            const cleanHtml = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                <head>
+                    <meta charset="utf-8">
+                    <title>${d.name}</title>
+                    <style>
+                        /* Word Default Styles */
+                        body { 
+                            font-family: '宋体'; 
+                            font-size: 10.5pt; /* Default fallback */
+                        }
+                        
+                        @page { 
+                            size: 210mm 297mm; 
+                            margin: 2.54cm 3.18cm; 
+                        }
+                        
+                        /* Mimic Preview Styles */
+                        p { 
+                            margin: 0; 
+                            text-align: justify; 
+                            text-indent: 2em; 
+                        }
+                        
+                        /* "FormatText" output divs (lists) shouldn't indent again if they already have padding */
+                        div { margin: 0; }
+                        
+                        h1 { 
+                            font-family: '黑体'; 
+                            font-size: 16pt; 
+                            text-align: center; 
+                            font-weight: normal; 
+                            margin-bottom: 20pt; /* More space like preview */
+                        }
+                        
+                        h2 { 
+                            font-family: '黑体'; 
+                            font-size: 12pt; 
+                            font-weight: normal; 
+                            margin-top: 10pt; 
+                            margin-bottom: 5pt; 
+                        }
+                        
+                        /* Header Table for alignment */
+                        .header-table { width: 100%; font-size: 10.5pt; font-family: '宋体'; margin-bottom: 15pt; }
+                        .header-table td { border: none; padding: 2px; vertical-align: bottom; }
+                        
+                        /* Use border-bottom for underlines */
+                        .u { 
+                            border-bottom: 1px solid black; 
+                            padding: 0 5px; 
+                            display: inline-block; 
+                            min-width: 50px; 
+                            text-align: center; 
+                        }
+                        
+                        /* Scaled Content Classes */
+                        .p1-content { 
+                            font-size: ${fs1}; 
+                            line-height: ${lh1}; 
+                        }
+                        
+                        .p2-content { 
+                            font-size: ${fs2}; 
+                            line-height: ${lh2}; 
+                        }
+                    </style>
+                </head>
+                <body>
+                    <!-- Page 1 Wrapper -->
+                    <div class="p1-content">
+                        
+                        <!-- Title Area -->
+                        <div style="text-align: center; margin-bottom: 20px;">
+                            <span style="font-family: '黑体'; font-size: 10.5pt;">实验实训名称</span>
+                            <span style="border-bottom: 1px solid black; padding: 0 10px; font-size: 12pt; font-weight: bold;"> &nbsp; ${d.name} &nbsp; </span>
+                        </div>
+                        
+                        <!-- Info Line Table for robustness -->
+                        <table class="header-table">
+                            <tr>
+                                <td width="33%" align="left">实验实训室 <span class="u">${d.room}</span></td>
+                                <td width="33%" align="center">指导教师 <span class="u">${d.teacher}</span></td>
+                                <td width="33%" align="right">日 期 <span class="u">${d.dateDisplay}</span></td>
+                            </tr>
+                        </table>
+
+                        <h2>[实验实训目的]</h2>
+                        ${d.purpose}
+
+                        <h2>[实验实训对象]</h2>
+                        <div style="text-indent: 2em; margin-bottom: 0;">${d.subjects}</div>
+
+                        <h2>[实验实训器材]</h2>
+                        ${d.equipment}
+
+                        <h2>[实验实训原理]</h2>
+                        ${d.principle}
+
+                        <h2>[实验实训步骤]</h2>
+                        ${d.steps}
+                    </div>
+
+                    <!-- Force Page Break -->
+                    <br clear=all style='mso-special-character:line-break; page-break-before:always'>
+
+                    <!-- Page 2 Wrapper -->
+                    <div class="p2-content">
+                        <h2>[实验实训结果]</h2>
+                        ${imgHtml}
+                        ${d.result}
+
+                        <br><br>
+                        <h2>[分析讨论]</h2>
+                        <!-- Empty space for handwritten notes -->
+                        <p>&nbsp;</p>
+                        <p>&nbsp;</p>
+                        <p>&nbsp;</p>
+                        <p>&nbsp;</p>
+                        <p>&nbsp;</p>
+                        
+                        <!-- Footer -->
+                        <div style="margin-top: 60px; text-align: right; font-family: '宋体';">
+                            成绩 __________________&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                            教师签名 __________________
+                        </div>
+                    </div>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob([cleanHtml], { type: 'application/msword' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${d.name}_双面报告.doc`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Init
+        updatePreview();
+    </script>
+</body>
+
+</html>
